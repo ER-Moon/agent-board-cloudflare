@@ -7,9 +7,9 @@
     {
       "binding": "DB",
       "database_name": "agent-board",
-      // Placeholder: the Deploy to Cloudflare button provisions a real
-      // database and rewrites this ID in the deployer's copy.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // No database_id on purpose: an all-zero placeholder makes Wrangler
+      // skip provisioning and the deploy fails. Without an ID, the Deploy
+      // button / Wrangler creates or reuses the database by name.
       "migrations_dir": "migrations"
     }
   ],
