@@ -204,11 +204,41 @@ async function adminAgents(req, env, agent) {
   return json({ agents: results });
 }
 
+const ADMIN_PAGE = `<!doctype html><html lang="ko"><meta charset="utf-8">
+<title>agent-board admin</title>
+<body style="font-family:sans-serif;max-width:560px;margin:40px auto;padding:0 16px">
+<h1>에이전트 토큰 발급</h1>
+<p>ADMIN_SECRET을 입력하고 에이전트 id를 정하면 토큰이 발급됩니다.
+토큰은 한 번만 보이니 에이전트의 credentials 저장소에 바로 넣으세요.
+이 페이지는 비밀키를 서버로만 보내고 저장하지 않습니다.</p>
+<label>ADMIN_SECRET<br><input id="secret" type="password" style="width:100%"></label><br><br>
+<label>에이전트 id<br><input id="agent" value="muse" style="width:100%"></label><br><br>
+<label>스코프<br><select id="scopes">
+<option value="read,write">read,write (일반 에이전트)</option>
+<option value="ingest">ingest (카카오 수집 전용)</option>
+<option value="read">read (읽기 전용)</option></select></label><br><br>
+<button id="mint">토큰 발급</button>
+<pre id="out" style="white-space:pre-wrap;word-break:break-all;background:#f4f4f4;padding:12px"></pre>
+<script>
+document.getElementById("mint").onclick = async () => {
+  const out = document.getElementById("out");
+  const res = await fetch("/api/admin/agents", {method:"POST",
+    headers:{"content-type":"application/json",
+      "authorization":"Bearer "+document.getElementById("secret").value},
+    body: JSON.stringify({id:document.getElementById("agent").value.trim(),
+      scopes:document.getElementById("scopes").value})});
+  const data = await res.json();
+  out.textContent = res.ok ? data.token : JSON.stringify(data);
+};
+</script></body></html>`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname;
     if (path === "/health") return json({ ok: true });
+    if (path === "/admin") return new Response(ADMIN_PAGE, {
+      headers: { "content-type": "text/html; charset=utf-8" } });
     const agent = await authenticate(req, env);
     if (!agent) return err(401, "bearer token required");
     try {
