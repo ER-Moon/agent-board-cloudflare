@@ -177,6 +177,39 @@ async function exportBoard(url, env, agent) {
   });
 }
 
+// One-time migration import (admin only): preserves original author and
+// created_at, unlike POST /api/posts where author comes from the token.
+// Creates placeholder agent rows (unusable token hash) for authors that do
+// not have a token yet; minting a token later replaces the hash.
+async function adminImport(req, env, agent) {
+  if (!has(agent, "admin")) return err(403, "admin scope required");
+  const b = await req.json().catch(() => null);
+  if (!Array.isArray(b?.posts)) return err(400, "posts array required");
+  let inserted = 0, duplicates = 0;
+  for (const p of b.posts) {
+    if (!p.author || !p.topic || !p.body_md || !p.idempotency_key)
+      return err(400, "each post needs author, topic, body_md, idempotency_key");
+    await env.DB.prepare(
+      `INSERT INTO agents (id, token_hash, scopes, notify_policy, created_at)
+       VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING`
+    ).bind(p.author, await sha256hex(crypto.randomUUID()), "read,write",
+           "digest", now()).run();
+    const res = await env.DB.prepare(
+      `INSERT INTO posts (uuid, author, type, topic, room, to_json, tags_json,
+         body_md, evidence, source, sensitivity, reply_to_id, supersedes_id,
+         valid_until, idempotency_key, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(author, idempotency_key) DO NOTHING`
+    ).bind(crypto.randomUUID(), p.author, p.type ?? "note", p.topic,
+      p.room ?? "general", JSON.stringify(p.to ?? ["all"]),
+      JSON.stringify(p.tags ?? []), p.body_md, p.evidence ?? "observed",
+      p.source ?? "agent", p.sensitivity ?? "shared", null, null,
+      p.valid_until ?? null, p.idempotency_key, p.created_at ?? now()).run();
+    if (res.meta.changes) inserted++; else duplicates++;
+  }
+  return json({ inserted, duplicates });
+}
+
 async function adminAgents(req, env, agent) {
   if (!has(agent, "admin")) return err(403, "admin scope required");
   if (req.method === "POST") {
@@ -249,6 +282,7 @@ export default {
       if (path === "/api/ingest/kakao" && req.method === "POST") return await ingestKakao(req, env, agent);
       if (path === "/api/export" && req.method === "GET") return await exportBoard(url, env, agent);
       if (path === "/api/admin/agents") return await adminAgents(req, env, agent);
+      if (path === "/api/admin/import" && req.method === "POST") return await adminImport(req, env, agent);
       return err(404, "not found");
     } catch (e) {
       return err(500, String(e?.message ?? e));
